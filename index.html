@@ -26,14 +26,15 @@ small{opacity:.75}
 <div id="menu"><div id="card">
 <h1>🦍 Ape Orbs</h1>
 <p>Gorilla Tag-style movement. Grab nothing, just <b>push against the world with your hands</b>: swing your arms down onto the floor to launch, shove off walls and pillars, then fling yourself between platforms. Touch glowing orbs with your hands. 90 seconds.</p>
-<p><small>You start in a living-room lobby: touch a mode panel on the front wall to play. Squeeze both grips to return to the lobby. Your left wrist shows the score.</small></p>
+<p><small>You start in a living-room lobby: touch a mode panel on the front wall to play. Press Y (or squeeze both grips) to return to the lobby. Your left wrist shows the score.</small></p>
 <p>Pick your fur: <span id="sw"></span></p>
 <button id="vr" disabled>Checking VR…</button>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Reflector.js"></script>
 <script>
-const R=0.07,G=9.8,TIME=90,MAXV=14;
+const R=0.07,G=9.8,TIME=90,MAXV=17;
+const REACH=1.35,PUSH=1.3,RC=.09,STICK=.8; // arm length x, launch power x, hand grab radius, wall grip (0-1)
 const $=id=>document.getElementById(id);
 const hud=$('hud'),menu=$('menu'),vrBtn=$('vr');
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3ff);scene.fog=new THREE.Fog(0x8fd3ff,25,75);
@@ -373,7 +374,7 @@ function drawBoards(){
   const t=tvc.getContext('2d');t.fillStyle='#10151c';t.fillRect(0,0,512,288);
   t.fillStyle='#7CFFB2';t.font='bold 38px sans-serif';t.fillText('GORILLA LOUNGE',24,56);t.font='28px sans-serif';
   MODES.filter(m=>m.id!=='free').forEach((m,i)=>{t.fillStyle=m.color;t.fillText(m.name+'  '+fmtBest(m),24,112+i*42)});
-  t.fillStyle='#f2f5f8';t.font='22px sans-serif';t.fillText('Touch a wall panel to play.',24,250);t.fillText('Squeeze both grips: back to lobby',24,278);
+  t.fillStyle='#f2f5f8';t.font='22px sans-serif';t.fillText('Touch a wall panel to play.',24,250);t.fillText('Press Y: back to lobby',24,278);
   tvtex.needsUpdate=true;
 }
 drawBoards();
@@ -596,7 +597,10 @@ function update(dt){
   const xr=renderer.xr.isPresenting;
   const pts=[];
   if(xr){
+    // Y button (left controller, top button): teleport back to the lobby
+    for(const h of hands){const b=h.gp&&h.gp.buttons,d=!!(b&&h.side<0&&b[5]&&b[5].pressed);if(d&&!h.bp&&state!=='lobby'){h.bp=true;toLobby();break}h.bp=d}
     start.copy(rig.position);
+    for(const h of hands){if(h.grip.position.lengthSq()>0){h.grip.position.sub(camera.position).multiplyScalar(REACH).add(camera.position)}}   // longer arms
     if(!wasContact){vel.y-=(state==='playing'?mode.g:G)*dt;const dr=Math.max(0,1-1.6*dt);vel.x*=dr;vel.z*=dr;vel.y*=Math.max(0,1-.25*dt);rig.position.addScaledVector(vel,dt)}
     let contact=false;
     for(const h of hands){
@@ -604,13 +608,13 @@ function update(dt){
       lp.copy(h.grip.position);
       if(h.prev){
         delta.subVectors(h.prev,lp);
-        if(delta.length()<.6){
+        if(delta.length()<.85){
           wp.addVectors(rig.position,lp);
-          if(pushOut(wp,R+.005,out)){
+          if(pushOut(wp,RC,out)){
             contact=true;
-            rig.position.add(delta);
+            rig.position.addScaledVector(delta,PUSH);
             wp.addVectors(rig.position,lp);
-            if(pushOut(wp,R+.005,out))rig.position.add(out);
+            if(pushOut(wp,RC,out))rig.position.add(out);
           }
         }
       }
@@ -628,7 +632,7 @@ function update(dt){
     }
     if(bodyGround&&!contact){const f=Math.max(0,1-12*dt);vel.x*=f;vel.z*=f}
     if(contact){
-      vel.lerp(delta.subVectors(rig.position,start).divideScalar(Math.max(dt,.001)),.5);
+      vel.lerp(delta.subVectors(rig.position,start).divideScalar(Math.max(dt,.001)),STICK);
       if(vel.length()>MAXV)vel.setLength(MAXV);
     }
     wasContact=contact;
